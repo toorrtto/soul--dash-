@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>ソウルダッシュでも</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ソウルラッシュ - テストプレイ</title>
+<style>
+body{font-family:sans-serif;background:#0b0b0b;color:white;margin:0;padding:0;user-select:none;}
+.container{display:flex;flex-direction:row;}
+.left{flex:3;display:flex;flex-direction:column;padding:10px;}
+.right{flex:1;display:flex;flex-direction:column;padding:10px;max-height:100vh;overflow-y:auto;}
+.zone{border:1px solid #555;padding:10px;margin:10px;min-height:90px;display:flex;flex-wrap:wrap;}
+.card{
+  display:inline-block;
+  border:1px solid #aaa;
+  padding:0;
+  margin:4px;
+  background:#222;
+  cursor:pointer;
+  text-align:center;
+  width:60px;
+  height:90px; /* カード全体の高さを固定 */
+  box-sizing:border-box;
+  overflow:hidden;
+  vertical-align:top;
+}
+.card img{
+  width:100%;
+  height:70%; /* 画像部分の高さ */
+  object-fit:cover;
+  display:block;
+}
+.card span{
+  display:block;
+  font-size:12px;
+  height:30%; /* 名前部分の高さ */
+  line-height:1.2em;
+  overflow:hidden;
+}
+.tapped{transform:rotate(90deg);}
+.menu button{margin:2px;padding:4px 8px;}
+button{margin:4px;padding:6px 10px;cursor:pointer;}
+#deckList{background:#111;padding:10px;margin:10px;}
+.hidden{display:none;}
+.counter{font-size:16px;margin:4px;}
+.zone-header{display:flex;justify-content:space-between;align-items:center;margin-top:10px;}
+#trashControls{margin-top:10px;display:flex;flex-direction:column;}
+#trashControls span, #trashControls button{margin:4px 0;}
+#deckControls{margin:10px 0;display:flex;flex-direction:row;gap:5px;}
+</style>
+</head>
+<body>
+
+<h2>ソウルラッシュ - デッキ設定</h2>
+<select id="maxDeck">
+<option value="40">40枚</option>
+<option value="45">45枚</option>
+<option value="50">50枚</option>
+</select>
+<div class="counter">デッキ枚数: <span id="deckCount">0</span></div>
+
+<h2>カード追加</h2>
+<input id="cardName" placeholder="カード名">
+<input id="cardImg" placeholder="画像URL">
+<select id="count"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+<button onclick="addCard()">追加</button>
+<button onclick="resetDeckList()">デッキ全リセット</button>
+<button onclick="startGame()">開始</button>
+
+<h3 id="deckTitle">デッキ一覧（タップで削除）</h3>
+<div id="deckList"></div>
+
+<div id="gameArea" class="hidden">
+<div class="container">
+  <div class="left">
+    <div id="zones"></div>
+
+    <div id="deckControls">
+      <button onclick="draw()">ドロー</button>
+      <button onclick="deckTo('mana')">山札→ゲージ</button>
+      <button onclick="deckTo('battle')">山札→バトル</button>
+      <button onclick="deckTo('grave')">山札→トラッシュ</button>
+    </div>
+
+    <h3 class="zone-header">手札 <span id="handCount">0</span></h3>
+    <div id="hand" class="zone" ondragover="allowDrop(event)" ondrop="drop(event,'hand')"></div>
+  </div>
+
+  <div class="right">
+    <h3 class="zone-header">トラッシュ <span id="graveCount">0</span></h3>
+    <div id="grave" class="zone" ondragover="allowDrop(event)" ondrop="drop(event,'grave')"></div>
+    <div id="trashControls">
+      <span>山札残り: <span id="deckRemain">0</span></span>
+      <span>ターン: <span id="turnCount">1</span></span>
+      <button onclick="nextTurn()">＋ターン</button>
+      <button onclick="resetTurn()">リセット</button>
+      <button onclick="resetAll()">盤面リセット</button>
+      <button onclick="backToDeck()">デッキ一覧に戻る</button>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+let deck=[], hand=[], battle=[], mana=[], grave=[], selectedIndex=null, turn=1;
+let savedDeckOrder=[]; // 開始前デッキ順を保存
+
+function updateCounts(){
+ deckCount.textContent=deck.length;
+ deckRemain.textContent=deck.length;
+ handCount.textContent=hand.length;
+ graveCount.textContent=grave.length;
+ if(document.getElementById("battleCount")) document.getElementById("battleCount").textContent=battle.length;
+ if(document.getElementById("manaCount")) document.getElementById("manaCount").textContent=mana.length;
+ turnCount.textContent=turn;
+}
+
+function addCard(){
+ const name=cardName.value.trim();
+ const img=cardImg.value.trim();
+ const count=parseInt(document.getElementById("count").value);
+ const max=parseInt(maxDeck.value);
+ if(!name) return;
+ if(deck.length+count>max){ alert("デッキ上限を超えます"); return; }
+ for(let i=0;i<count;i++) deck.push({name,img});
+ cardName.value=""; cardImg.value="";
+ render();
+}
+
+function resetDeckList(){ deck=[]; render(); }
+
+function renderDeckList(){
+ deckList.innerHTML="";
+ deck.forEach((c,i)=>{
+  const d=document.createElement("div"); d.className="card"; d.draggable=true;
+  d.ondragstart=(ev)=>{
+    ev.dataTransfer.setData("text","deck,"+i);
+    ev.currentTarget.classList.add("dragging");
+  };
+  d.ondragend=(ev)=>ev.currentTarget.classList.remove("dragging");
+  if(c.img){ const img=document.createElement("img"); img.src=c.img; d.appendChild(img); }
+  const span=document.createElement("span"); span.textContent=c.name; d.appendChild(span);
+  d.onclick=()=>{ if(confirm("削除する？")){ deck.splice(i,1); render(); } }
+  deckList.appendChild(d);
+ });
+ updateCounts();
+}
+
+function startGame(){
+ if(deck.length===0) return;
+
+ savedDeckOrder = [...deck]; // 開始前デッキ順を保存
+ shuffle();
+
+ deckList.classList.add("hidden");
+ deckTitle.classList.add("hidden");
+ gameArea.classList.remove("hidden");
+
+ hand = [];
+ for(let i=0;i<5;i++){ if(deck.length>0) hand.push(deck.shift()); }
+ battle = []; mana = []; grave = [];
+ turn = 1;
+ render();
+}
+
+function shuffle(){ for(let i=deck.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [deck[i],deck[j]]=[deck[j],deck[i]]; } }
+function draw(){ if(deck.length===0)return; hand.push(deck.shift()); render(); }
+function deckTo(z){ if(deck.length===0)return; const c=deck.shift(); if(z==="mana")mana.push(c); if(z==="battle")battle.push(c); if(z==="grave")grave.push(c); render(); }
+
+function resetAll(){ deck=[...deck,...hand,...battle,...mana,...grave]; hand=[];battle=[];mana=[];grave=[]; turn=1; render(); }
+function nextTurn(){ turn++; updateCounts(); }
+function resetTurn(){ turn=1; updateCounts(); }
+
+function renderZones(){
+ const container=document.getElementById("zones"); container.innerHTML="";
+ const zones=[ {id:"battle",name:"バトルゾーン",arr:battle}, {id:"mana",name:"ゲージ",arr:mana} ];
+ zones.forEach(z=>{
+   const header=document.createElement("div"); header.className="zone-header"; header.innerHTML=`${z.name} <span id="${z.id}Count">${z.arr.length}</span>`; container.appendChild(header);
+   const div=document.createElement("div"); div.className="zone"; div.id=z.id; div.ondragover=(ev)=>allowDrop(ev); div.ondrop=(ev)=>drop(ev,z.id); container.appendChild(div);
+   renderZone(z.id,z.arr);
+ });
+}
+
+function render(){ renderDeckList(); renderHand(); renderZones(); renderZone("grave",grave); updateCounts(); }
+
+function renderHand(){
+ const el=document.getElementById("hand"); el.innerHTML="";
+ hand.forEach((c,i)=>{
+  const wrap=document.createElement("div");
+  const card=document.createElement("div"); card.className="card"; card.draggable=true;
+  card.ondragstart=(ev)=>{
+    ev.dataTransfer.setData("text","hand,"+i);
+    ev.currentTarget.classList.add("dragging");
+  };
+  card.ondragend=(ev)=>ev.currentTarget.classList.remove("dragging");
+  if(c.img){ const img=document.createElement("img"); img.src=c.img; card.appendChild(img); }
+  const span=document.createElement("span"); span.textContent=c.name; card.appendChild(span);
+  card.onclick=()=>{ selectedIndex=i; render(); };
+  wrap.appendChild(card);
+  if(selectedIndex===i){
+    const menu=document.createElement("div"); menu.className="menu"; menu.innerHTML=`
+    <button onclick="move('mana')">ゲージ</button>
+    <button onclick="move('battle')">バトル</button>
+    <button onclick="move('grave')">トラッシュ</button>
+    <button onclick="cancel()">キャンセル</button>`; wrap.appendChild(menu);
+  }
+  el.appendChild(wrap);
+});
+}
+
+function move(z){ if(selectedIndex===null) return; const c=hand.splice(selectedIndex,1)[0]; selectedIndex=null; if(z==="mana")mana.push(c); if(z==="battle")battle.push(c); if(z==="grave")grave.push(c); render(); }
+function cancel(){ selectedIndex=null; render(); }
+
+function renderZone(id,arr){
+ const el=document.getElementById(id); el.innerHTML="";
+ arr.forEach((c,i)=>{
+  const d=document.createElement("div"); d.className="card"; d.draggable=true;
+  d.ondragstart=(ev)=>{
+    ev.dataTransfer.setData("text",id+","+i);
+    ev.currentTarget.classList.add("dragging");
+  };
+  d.ondragend=(ev)=>ev.currentTarget.classList.remove("dragging");
+  if(c.img){ const img=document.createElement("img"); img.src=c.img; d.appendChild(img); }
+  const span=document.createElement("span"); span.textContent=c.name; d.appendChild(span);
+  d.onclick=()=>d.classList.toggle("tapped");
+  el.appendChild(d);
+ });
+}
+
+function allowDrop(ev){ ev.preventDefault(); }
+
+function drop(ev,targetZone){
+ ev.preventDefault();
+ const data=ev.dataTransfer.getData("text").split(",");
+ const fromZone=data[0], idx=parseInt(data[1]);
+ let card;
+ if(fromZone==="deck"){ card=deck.splice(idx,1)[0]; }
+ else if(fromZone==="hand"){ card=hand.splice(idx,1)[0]; }
+ else if(fromZone==="battle"){ card=battle.splice(idx,1)[0]; }
+ else if(fromZone==="mana"){ card=mana.splice(idx,1)[0]; }
+ else if(fromZone==="grave"){ card=grave.splice(idx,1)[0]; }
+
+ if(targetZone==="hand") hand.push(card);
+ else if(targetZone==="battle") battle.push(card);
+ else if(targetZone==="mana") mana.push(card);
+ else if(targetZone==="grave") grave.push(card);
+
+ render();
+}
+
+// デッキ一覧に戻る（盤面リセット、デッキ順保持）
+function backToDeck(){
+  hand=[]; battle=[]; mana=[]; grave=[]; turn=1;
+  deck = [...savedDeckOrder];
+  gameArea.classList.add("hidden");
+  deckList.classList.remove("hidden");
+  deckTitle.classList.remove("hidden");
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
